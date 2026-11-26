@@ -300,6 +300,10 @@ type dispatch struct {
 type route struct {
 	choice string
 	h1     bool
+	// whole says the route writes its request in whole TLS records
+	// (wholeRecords): the host's HTTP/2 broke, so the requests after it go
+	// out in the shape that got through.
+	whole bool
 	// profile says the route is one HTTP1 itself selected (the ChatGPT
 	// backend's): h1 is also true, and the transport takes HTTP1TLSConfig
 	// and drops Go's automatic gzip header, both Codex's shape. An h1
@@ -323,6 +327,14 @@ func (d *dispatch) RoundTrip(req *http.Request) (*http.Response, error) {
 			return res, err
 		}
 	}
+	if res, ok, err := failingOver(req, d.send); ok {
+		return res, err
+	}
+	return d.send(req)
+}
+
+// send is RoundTrip at one address.
+func (d *dispatch) send(req *http.Request) (*http.Response, error) {
 	if d.moved() {
 		d.CloseIdleConnections()
 	}
@@ -345,13 +357,14 @@ func (d *dispatch) RoundTrip(req *http.Request) (*http.Response, error) {
 		e.Proto, e.Status = res.Proto, res.StatusCode
 	}
 	observe(e)
-	if r.h1 {
-		return res, err
-	}
 	if err != nil {
 		if recordError(err) {
+			// over HTTP/1.1 too: the tries after it go in whole records
 			markH2Broken(req)
 		}
+		return res, err
+	}
+	if r.h1 {
 		return res, err
 	}
 	if res.ProtoMajor == 2 && res.Body != nil && res.Body != http.NoBody {
@@ -390,7 +403,8 @@ func Watch() func() bool {
 // routeOf is req's route: what its transport needs of it other than base.
 func routeOf(req *http.Request) route {
 	asked := HTTP1 != nil && HTTP1(req.URL)
-	r := route{choice: Resolve(choiceOf(req.Context())), h1: asked || http1Asked(req) || overHTTP1(req.Context()) || h2BrokenFor(req), profile: asked, unchecked: uncheckedHost(req), client: clientRoute(req), resolve: resolveRoute(req)}
+	broken := h2BrokenFor(req)
+	r := route{choice: Resolve(choiceOf(req.Context())), h1: asked || http1Asked(req) || overHTTP1(req.Context()) || broken, whole: broken, profile: asked, unchecked: uncheckedHost(req), client: clientRoute(req), resolve: resolveRoute(req)}
 	if asked {
 		// only the ChatGPT backend's route has a TLS identity an account
 		// may name: another provider's request keeps its transport
@@ -434,6 +448,9 @@ func (d *dispatch) transport(r route) *http.Transport {
 			t.DisableCompression = true
 		}
 		http1Only(t)
+	}
+	if r.whole {
+		wholeRecords(t)
 	}
 	if r.unchecked != "" {
 		uncheckTLS(t)
@@ -482,6 +499,26 @@ func http1Only(t *http.Transport) {
 	if t.TLSClientConfig != nil {
 		t.TLSClientConfig.NextProtos = nil
 	}
+}
+
+// wholeRecords has t, a clone, write a request in TLS records as large as
+// TLS allows, as OpenSSL does (curl, Python): Go starts each connection
+// on records of about one TCP segment and grows them a segment a record
+// for its first 128KB (DynamicRecordSizingDisabled), and net/http hands
+// TLS a request's head and first bytes 4KB at a time (WriteBufferSize),
+// so a 70KB body went out as a dozen or more small records, each its own
+// write. Behind a fake-IP proxy whose path mangled
+// Go's requests ("tls: bad record MAC", over HTTP/1.1 too) while curl and
+// Python's were answered every time (#7567, k0ngk0ng), the requests to a
+// host after a record error (h2Broken) go out in the shape that got
+// through: a 64KB buffer, written as 16KB records. Nothing else of the
+// connection changes: its hello, its ciphers, its protocol.
+func wholeRecords(t *http.Transport) {
+	if t.TLSClientConfig == nil {
+		t.TLSClientConfig = &tls.Config{}
+	}
+	t.TLSClientConfig.DynamicRecordSizingDisabled = true
+	t.WriteBufferSize = 64 << 10
 }
 
 // CloseIdleConnections closes base's and every proxy's own.
