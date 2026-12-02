@@ -261,8 +261,17 @@ function rulesOf(text, by) {
       let j = JSON.parse(s);
       if (!Array.isArray(j)) j = j.redactRules || j.rules || [j];
       const str = (v) => (typeof v === "string" ? v.trim() : "");
-      return j.filter((r) => r && (str(r.regex) || str(r.prefix)))
-        .map((r) => (str(r.regex) ? { kind: str(r.kind), regex: str(r.regex) } : { kind: str(r.kind), prefix: str(r.prefix) }));
+      return j.filter((r) => r && (str(r.regex) || str(r.prefix) || str(r.action) === "mask_ip_partial"))
+        .map((r) => {
+          const out = { kind: str(r.kind) };
+          if (str(r.regex)) out.regex = str(r.regex);
+          else if (str(r.prefix)) out.prefix = str(r.prefix);
+          if (str(r.action)) out.action = str(r.action);
+          if (str(r.scope)) out.scope = str(r.scope);
+          if (typeof r.keep_suffix_segments === "number") out.keep_suffix_segments = r.keep_suffix_segments;
+          if (typeof r.shuffle_prefix === "boolean") out.shuffle_prefix = r.shuffle_prefix;
+          return out;
+        });
     } catch {}
   }
   const out = [];

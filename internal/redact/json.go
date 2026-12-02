@@ -3,6 +3,7 @@ package redact
 import (
 	"bytes"
 	"encoding/json"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -441,6 +442,17 @@ func MaskJSON(body []byte, o Options) ([]byte, int) {
 	// requests the model masked nothing there the rules didn't.
 	defsO := o
 	defsO.Model = nil
+	if o.ipPartialActive() && o.ctxIPs == nil {
+		ctxIPs := map[netip.Addr]bool{}
+		walk(body, func(path, key, s string) string {
+			if masked(path, key, s) {
+				collectIPsIn(s, ctxIPs)
+			}
+			return s
+		})
+		o.ctxIPs = ctxIPs
+		defsO.ctxIPs = ctxIPs
+	}
 	if o.Model != nil {
 		// the model is asked once, for all of the request's texts
 		var texts []string

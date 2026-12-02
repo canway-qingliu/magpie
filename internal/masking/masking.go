@@ -27,7 +27,7 @@ type Masker struct{}
 
 // Wanted says settings st ask for anything to be masked.
 func Wanted(st settings.Settings) bool {
-	return st.Redact || st.RedactPersonal || len(st.RedactWords) > 0
+	return st.Redact || st.RedactPersonal || len(st.RedactWords) > 0 || (st.RedactIPPartial != nil && st.RedactIPPartial.Enabled)
 }
 
 func options() redact.Options { return optionsCtx(context.Background()) }
@@ -68,7 +68,7 @@ func WithUnread(ctx context.Context) (context.Context, func() int) {
 func optionsCtx(ctx context.Context) redact.Options {
 	st := settings.Shared()
 	o := redact.Options{Secrets: st.Redact, Personal: st.RedactPersonal, Kinds: st.RedactKinds, Words: st.RedactWords, WordsAnyCase: st.RedactWordsAnyCase, WordsWhole: st.RedactWordsWhole, Rules: st.RedactRules,
-		Actions: st.RedactActions, Allow: st.RedactAllow, Shape: st.RedactShape}
+		Actions: st.RedactActions, Allow: st.RedactAllow, Shape: st.RedactShape, IPPartial: st.RedactIPPartial}
 	o.Route, _ = ctx.Value(routeKey{}).(string)
 	if forced, _ := ctx.Value(forcedKey{}).(bool); forced && !Wanted(st) {
 		o.Secrets, o.Personal = true, true

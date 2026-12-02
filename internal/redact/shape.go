@@ -213,8 +213,24 @@ func shaped(kind, v string) string {
 // (canonical). A key's made-up form is put back only as written: a key's
 // case is part of it.
 func restoreShapes(s string, put map[string]int) string {
+	if len(shapes) == 0 {
+		return s
+	}
+	keys := make([]string, 0, len(shapes))
+	for f := range shapes {
+		keys = append(keys, f)
+	}
+	if len(keys) > 1 {
+		slices.SortFunc(keys, func(a, b string) int {
+			if len(a) != len(b) {
+				return len(b) - len(a)
+			}
+			return strings.Compare(a, b)
+		})
+	}
 	lower, stale := "", true // s in small letters, made when first needed
-	for f, kind := range shapes {
+	for _, f := range keys {
+		kind := shapes[f]
 		if !foldStandIn(kind) {
 			if n := strings.Count(s, f); n > 0 {
 				s = strings.ReplaceAll(s, f, values[f])
@@ -231,9 +247,13 @@ func restoreShapes(s string, put map[string]int) string {
 		if !strings.Contains(lower, f) {
 			continue
 		}
-		whole := wholeAddr
-		if kind != "IP" {
-			whole = nil
+		var whole func(string, int, int) bool
+		switch kind {
+		case "IP":
+			whole = wholeAddr
+		case "IP_PARTIAL":
+			isV6 := strings.Contains(f, ":")
+			whole = func(s string, a, z int) bool { return wholeIP(s, a, z, isV6) }
 		}
 		if out := replaceStandIn(s, lower, f, values[f], put, whole); out != s {
 			s, stale = out, true
@@ -243,8 +263,8 @@ func restoreShapes(s string, put map[string]int) string {
 }
 
 // foldStandIn says a made-up key of kind is a stand-in of lowercase
-// letters (standInOf, ipStandIns), found in any case.
-func foldStandIn(kind string) bool { return kind == "USERNAME" || kind == "IP" }
+// letters (standInOf, ipStandIns, ipPartialStandIn), found in any case.
+func foldStandIn(kind string) bool { return kind == "USERNAME" || kind == "IP" || kind == "IP_PARTIAL" }
 
 // wholeAddr says s[a:z], an address's stand-in, is a whole name: not
 // where a letter, a digit, '-' or '_' is against it, or a dot before it

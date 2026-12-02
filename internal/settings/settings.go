@@ -281,13 +281,14 @@ type Settings struct {
 	// default downloaded AstrLink Guard: a user who had a model on disk
 	// with RedactModel off before then had turned it off, and this one
 	// hasn't.
-	Redact           bool               `json:"redact,omitempty"`
-	RedactModelScore map[string]float64 `json:"redactModelScore,omitempty"`
-	RedactShape      bool               `json:"redactShape,omitempty"`
-	RedactModel      bool               `json:"redactModel,omitempty"`
-	RedactModelName  string             `json:"redactModelName,omitempty"`
-	RedactModelOff   bool               `json:"redactModelOff,omitempty"`
-	RedactModelAuto  bool               `json:"redactModelAuto,omitempty"`
+	Redact           bool                    `json:"redact,omitempty"`
+	RedactModelScore map[string]float64      `json:"redactModelScore,omitempty"`
+	RedactShape      bool                    `json:"redactShape,omitempty"`
+	RedactIPPartial  *redact.IPPartialConfig `json:"redactIPPartial,omitempty"`
+	RedactModel      bool                    `json:"redactModel,omitempty"`
+	RedactModelName  string                  `json:"redactModelName,omitempty"`
+	RedactModelOff   bool                    `json:"redactModelOff,omitempty"`
+	RedactModelAuto  bool                    `json:"redactModelAuto,omitempty"`
 	// RedactModelDir is the folder the local models are downloaded into
 	// (pii.Root), an absolute path on this computer, so a sync never
 	// carries it; "" is magpie's cache, as before (MetalHqa on X: the
@@ -3261,6 +3262,9 @@ func saveOwn(s Settings, recording, reads bool) error {
 		return err
 	}
 	s.RedactRules = rules
+	if s.RedactIPPartial, err = redact.CheckIPPartial(s.RedactIPPartial); err != nil {
+		return err
+	}
 	if s.RedactActions, err = redactActions(s.RedactActions); err != nil {
 		return err
 	}
