@@ -23,6 +23,7 @@ import (
 	"encoding/base32"
 	"encoding/json"
 	"html"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -80,6 +81,9 @@ type Options struct {
 	// Shape sends a key as a made-up key of its form, not a placeholder
 	// (shape.go)
 	Shape bool
+	// IPPartial, when enabled, masks IP addresses by shuffling their prefix
+	// while preserving trailing segments (ip_partial.go).
+	IPPartial *IPPartialConfig
 
 	// Actions is what is done with a value of a kind (a Hit's Kind) other
 	// than masking it, where the user chose: Warn sends it as written,
@@ -95,6 +99,9 @@ type Options struct {
 
 	// found are the spans Model found, by text, for one request's texts
 	found map[string][]Found
+	// ctxIPs are all canonical IPs present in the current request, used to
+	// avoid generating a shuffled IP that collides with a real IP in context.
+	ctxIPs map[netip.Addr]bool
 	// args is masking a tool call's arguments (MaskJSON): the model's
 	// one-word name there is never taken for an app's (thingNamed)
 	args bool
@@ -1028,6 +1035,9 @@ func wholeWord(s string, a, b int) bool {
 // Mask swaps what o covers in s for placeholders, and says how many.
 func Mask(s string, o Options) (string, int) {
 	o.sent = true
+	if o.ipPartialActive() && o.ctxIPs == nil {
+		o.ctxIPs = collectContextIPs([]string{s})
+	}
 	return mask(s, withModel(o, []string{s}), o.put(), false)
 }
 
@@ -1036,6 +1046,9 @@ func Mask(s string, o Options) (string, int) {
 // user name its made-up name, an IP address its public-ip- name), which
 // isn't kept for Restore or as a value seen before (known.go).
 func Preview(s string, o Options) string {
+	if o.ipPartialActive() && o.ctxIPs == nil {
+		o.ctxIPs = collectContextIPs([]string{s})
+	}
 	put := tag
 	if o.Shape {
 		put = func(kind, v string) string {
@@ -1156,6 +1169,16 @@ func ruleSpans(s string, o Options) []span {
 			ruleRuns.Add(1)
 		}
 		var found []span
+		if o.Secrets {
+			for _, r := range o.Rules {
+				if r.Action == ActionMaskIPPartial && strings.TrimSpace(r.Prefix) == "" && strings.TrimSpace(r.Regex) == "" {
+					found = append(found, ipPartialSpans(s, ruleIPPartialConfig(r), RuleKind(r.Kind), ByYours)...)
+				}
+			}
+		}
+		if o.IPPartial.active() {
+			found = append(found, ipPartialSpans(s, o.IPPartial, "IP", ByRule)...)
+		}
 		all := rules
 		if o.Secrets && len(o.Rules) > 0 {
 			// the user's first: where one of theirs and one of magpie's find
@@ -1167,7 +1190,11 @@ func ruleSpans(s string, o Options) []span {
 		// (rkato@box17 as a user and a host): what another rule found from
 		// the same place in them, an email, goes
 		var split []span
+		skipLegacyIP := o.ipPartialCoversPublic()
 		for _, r := range all {
+			if r.cat == "ip" && skipLegacyIP {
+				continue
+			}
 			if !o.covers(r.cat) {
 				continue
 			}
@@ -1690,7 +1717,11 @@ func apply(s string, found []span, put func(kind, v string) string, o Options) (
 			continue
 		}
 		b.WriteString(s[last:f.start])
-		h.Placeholder = put(f.kind, v)
+		if cfg := o.ipPartialFor(f, v); cfg != nil {
+			h.Placeholder = ipPartialStandIn(v, cfg, o.ctxIPs, o.sent)
+		} else {
+			h.Placeholder = put(f.kind, v)
+		}
 		if f.bare {
 			b.WriteString(`"` + h.Placeholder + `"`)
 		} else {

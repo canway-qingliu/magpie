@@ -30,21 +30,22 @@ func Fingerprint(st settings.Settings) string {
 		Generation string  `json:"generation,omitempty"`
 	}
 	f := struct {
-		Secrets  bool              `json:"secrets"`
-		Personal bool              `json:"personal"`
-		Kinds    map[string]bool   `json:"kinds,omitempty"`
-		Words    []string          `json:"words,omitempty"`
-		AnyCase  bool              `json:"anyCase,omitempty"`
-		Whole    bool              `json:"whole,omitempty"`
-		Rules    any               `json:"rules,omitempty"`
-		Actions  map[string]string `json:"actions,omitempty"`
-		Allow    []string          `json:"allow,omitempty"`
-		Shape    bool              `json:"shape,omitempty"`
-		Model    *modelPart        `json:"model,omitempty"`
+		Secrets   bool              `json:"secrets"`
+		Personal  bool              `json:"personal"`
+		Kinds     map[string]bool   `json:"kinds,omitempty"`
+		Words     []string          `json:"words,omitempty"`
+		AnyCase   bool              `json:"anyCase,omitempty"`
+		Whole     bool              `json:"whole,omitempty"`
+		Rules     any               `json:"rules,omitempty"`
+		Actions   map[string]string `json:"actions,omitempty"`
+		Allow     []string          `json:"allow,omitempty"`
+		Shape     bool              `json:"shape,omitempty"`
+		IPPartial any               `json:"ipPartial,omitempty"`
+		Model     *modelPart        `json:"model,omitempty"`
 	}{
 		Secrets: st.Redact, Personal: st.RedactPersonal, Kinds: st.RedactKinds, Words: st.RedactWords,
 		AnyCase: st.RedactWordsAnyCase, Whole: st.RedactWordsWhole, Rules: st.RedactRules,
-		Actions: st.RedactActions, Allow: st.RedactAllow, Shape: st.RedactShape,
+		Actions: st.RedactActions, Allow: st.RedactAllow, Shape: st.RedactShape, IPPartial: st.RedactIPPartial,
 	}
 	if (st.Redact || st.RedactPersonal) && ModelWanted(st) {
 		// the model optionsCtx asks, without picked's download: one not

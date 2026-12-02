@@ -12,6 +12,7 @@ func Forget() {
 	values = map[string]string{}
 	used = map[string]uint64{}
 	shapes = map[string]string{}
+	ipPartials = map[ipPartialKey]string{}
 	scores = map[string]float64{}
 	reindexKnown()
 	mu.Unlock()

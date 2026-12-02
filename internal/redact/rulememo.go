@@ -43,9 +43,20 @@ func memoRules(s string, o Options, find func() []span) []span {
 	}
 	slices.Sort(kinds)
 	fmt.Fprintf(h, "%s\x00", strings.Join(kinds, ","))
+	if o.IPPartial.active() {
+		fmt.Fprintf(h, "ipp:%s:%d:%d:%t\x00", o.IPPartial.scope(), o.IPPartial.keepV4(), o.IPPartial.keepV6(), o.IPPartial.shuffle())
+	}
 	if o.Secrets {
 		for _, r := range o.Rules {
-			fmt.Fprintf(h, "%q:%q:%q;", r.Kind, r.Prefix, r.Regex)
+			keep := -1
+			if r.KeepSuffixSegments != nil {
+				keep = *r.KeepSuffixSegments
+			}
+			shuf := true
+			if r.ShufflePrefix != nil {
+				shuf = *r.ShufflePrefix
+			}
+			fmt.Fprintf(h, "%q:%q:%q:%q:%q:%d:%t;", r.Kind, r.Prefix, r.Regex, r.Action, r.Scope, keep, shuf)
 		}
 	}
 	h.Write([]byte{0})

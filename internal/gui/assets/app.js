@@ -22213,6 +22213,19 @@ function renderRedact(s, keep) {
     r.append(who, val);
     box.append(r);
   }
+  const ipp = s.redactIPPartial || {};
+  const ippOn = !!ipp.enabled;
+  const saveIPP = (patch) => savePrefs({ ...keep, redactIPPartial: { ...ipp, ...patch } });
+  row(t("Partial IP masking"), t("Shuffle IP prefixes while keeping trailing segments for private and/or public IPs. When covering public IPs, takes precedence over the public-ip placeholder"),
+    onOff(ippOn, (enabled) => saveIPP({ enabled }))).id = "redactIPPartialRow";
+  if (ippOn) {
+    row(t("IP scope"), t("Which IP addresses are partially masked"),
+      segs([["all", t("All")], ["private", t("Private only")], ["public", t("Public only")]], ipp.scope || "all", (scope) => saveIPP({ scope }))).id = "redactIPPartialScopeRow";
+    row(t("IPv4 suffix segments"), t("Trailing IPv4 octets kept intact (0–2)"),
+      segs([["0", "0"], ["1", "1"], ["2", "2"]], String(ipp.keepSuffixIPv4 ?? 1), (v) => saveIPP({ keepSuffixIPv4: Number(v) }))).id = "redactIPPartialV4Row";
+    row(t("IPv6 suffix groups"), t("Trailing IPv6 16-bit groups kept intact (0–3)"),
+      segs([["0", "0"], ["1", "1"], ["2", "2"], ["3", "3"]], String(ipp.keepSuffixIPv6 ?? 1), (v) => saveIPP({ keepSuffixIPv6: Number(v) }))).id = "redactIPPartialV6Row";
+  }
   row(t("Masked words in any case"), t("A word also matches in other capitals: Nightjar masks NIGHTJAR and nightjar too"),
     onOff(s.redactWordsAnyCase, (redactWordsAnyCase) => savePrefs({ ...keep, redactWordsAnyCase }))).id = "redactWordsAnyCaseRow";
   row(t("Whole words only"), t("A word is not masked inside a longer one: ABC masks ABC and 'ABC' but not XABCD, and 123456 not 0.123456"),
@@ -22404,10 +22417,20 @@ function renderRedactRules(s, row) {
   const match = input(d.match, d.by === "prefix" ? "oc_sk_" : "oc_sk_[A-Za-z0-9]{20,}");
   kind.className = "words rule-kind";
   match.className = "words rule-match";
-  const by = segs([["prefix", t("Prefix")], ["regex", t("Regex")]], d.by, (v) => { d.by = v; match.placeholder = v === "prefix" ? "oc_sk_" : "oc_sk_[A-Za-z0-9]{20,}"; });
+  const by = segs([["prefix", t("Prefix")], ["regex", t("Regex")], ["ip_partial", t("IP partial")]], d.by, (v) => {
+    d.by = v;
+    match.placeholder = v === "prefix" ? "oc_sk_" : v === "ip_partial" ? "all | private | public" : "oc_sk_[A-Za-z0-9]{20,}";
+  });
   const add = el("button", "text", t("Add"));
   add.onclick = () => {
     d.kind = kind.value; d.match = match.value.trim();
+    if (d.by === "ip_partial") {
+      const sc = d.match || "all";
+      const r = { kind: d.kind.trim() || "IP", action: "mask_ip_partial", scope: sc };
+      d.err = "";
+      set([...rules, r], () => { ruleDraft = { kind: "", by: d.by, match: "", err: "" }; });
+      return;
+    }
     if (!d.match) return match.focus();
     const r = { kind: d.kind.trim(), [d.by === "prefix" ? "prefix" : "regex"]: d.match };
     d.err = "";
@@ -22426,7 +22449,7 @@ function renderRedactRules(s, row) {
   if (d.err) head.querySelector(".sub").classList.add("err");
   // and the rules under it, each by the name its placeholders have, with
   // Edit and Remove
-  const same = (a, b) => (a.kind || "") === (b.kind || "") && (a.prefix || "") === (b.prefix || "") && (a.regex || "") === (b.regex || "");
+  const same = (a, b) => (a.kind || "") === (b.kind || "") && (a.prefix || "") === (b.prefix || "") && (a.regex || "") === (b.regex || "") && (a.action || "") === (b.action || "") && (a.scope || "") === (b.scope || "");
   if (ruleEdit && !(rules[ruleEdit.at] && same(rules[ruleEdit.at], ruleEdit.was))) ruleEdit = null;
   rules.forEach((r, n) => {
     if (ruleEdit?.at === n) return window.editRedactRule(r, n, row);
@@ -22439,7 +22462,10 @@ function renderRedactRules(s, row) {
     };
     const x = el("button", "text", t("Remove"));
     x.onclick = () => set(rules.filter((_, i) => i !== n));
-    row(r.kind, r.prefix ? t("Starts with {p}", { p: r.prefix }) : t("Matches {re}", { re: r.regex }), ed, x);
+    const desc = r.action === "mask_ip_partial"
+      ? t("IP partial ({scope})", { scope: r.scope || "all" }) + (r.regex ? ` · ${r.regex}` : "")
+      : (r.prefix ? t("Starts with {p}", { p: r.prefix }) : t("Matches {re}", { re: r.regex }));
+    row(r.kind, desc, ...(r.action === "mask_ip_partial" ? [x] : [ed, x]));
   });
 }
 
@@ -22935,7 +22961,7 @@ function prefsKeep(s) {
     uiFont: s.uiFont || null, codeFont: s.codeFont || null,
     otel: s.otel || {},
     trayUsages: s.trayUsages || [],
-    redact: !!s.redact, redactPersonal: !!s.redactPersonal, redactKinds: s.redactKinds || {}, redactWords: s.redactWords || [], redactWordsAnyCase: !!s.redactWordsAnyCase, redactWordsWhole: !!s.redactWordsWhole, redactShape: !!s.redactShape, codexWarmup: s.codexWarmup || "",
+    redact: !!s.redact, redactPersonal: !!s.redactPersonal, redactKinds: s.redactKinds || {}, redactWords: s.redactWords || [], redactWordsAnyCase: !!s.redactWordsAnyCase, redactWordsWhole: !!s.redactWordsWhole, redactShape: !!s.redactShape, redactIPPartial: s.redactIPPartial || null, codexWarmup: s.codexWarmup || "",
     claudeWarmup: s.claudeWarmup || "", codexWarmAt: s.codexWarmAt || "", claudeWarmAt: s.claudeWarmAt || "",
     codexWarmAts: warmTimes(s.codexWarmAts, s.codexWarmAt), claudeWarmAts: warmTimes(s.claudeWarmAts, s.claudeWarmAt), workbuddyCheckin: !!s.workbuddyCheckin, traeCheckin: !!s.traeCheckin, minimaxCheckin: !!s.minimaxCheckin, qoderCheckin: !!s.qoderCheckin, checkinAt: s.checkinAt || "", noStats: !!s.noStats, noUsageStats: !!s.noUsageStats, signInLinkOnly: !!s.signInLinkOnly,
     replyModel: s.replyModel || "", noLoopGuard: !!s.noLoopGuard, claudeLeanPrompt: !!s.claudeLeanPrompt, claudeNoExtraUsage: !!s.claudeNoExtraUsage, claudeRegionHold: !!s.claudeRegionHold, claudeWaysOut: s.claudeWaysOut || [], claudePrintMode: !!s.claudePrintMode, refusalRetries: s.refusalRetries ?? null, retryAfterCap: s.retryAfterCap ?? null,
