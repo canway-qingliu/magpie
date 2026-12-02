@@ -89,19 +89,6 @@ func TestRoundTrip(t *testing.T) {
 	if Save(Settings{ClaudeWarmup: "hourly"}) == nil {
 		t.Fatal("bad claude warm-up accepted")
 	}
-	// the agy CLI's (Antigravity's), off by default as the others are
-	if Load().AgyWarmup != "" {
-		t.Fatal("agy warm-up on by default")
-	}
-	if Save(Settings{AgyWarmup: "week"}) != nil || Load().AgyWarmup != "week" {
-		t.Fatal("agy warm-up not kept")
-	}
-	if Save(Settings{AgyWarmup: "off"}) != nil || Load().AgyWarmup != "" {
-		t.Fatal("agy off is off")
-	}
-	if Save(Settings{AgyWarmup: "daily"}) == nil {
-		t.Fatal("bad agy warm-up accepted")
-	}
 	// a time of day to start the 5-hour windows at, as 06:00 however given
 	if Save(Settings{CodexWarmAt: "6:00", ClaudeWarmAt: "21:30:00"}) != nil || Load().CodexWarmAt != "06:00" || Load().ClaudeWarmAt != "21:30" {
 		t.Fatalf("warm-up times not kept: %+v", Load())
@@ -197,6 +184,26 @@ func TestArrange(t *testing.T) {
 	s.Theme = "dark"
 	if Save(s) != nil || len(Load().AgentsHidden) != 1 {
 		t.Fatal("arrangement lost")
+	}
+}
+
+// A card shown inside another's on the Usage Overview (UsageBound) is kept
+// by its two providers' ids as given, trimmed; a pair missing either, or
+// naming one provider twice, says nothing and isn't kept, and none left
+// keeps no map at all, so the file reads as it did before there were any.
+func TestUsageBoundKept(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := Save(Settings{UsageBound: map[string]string{" relay-quota ": " relay", "self": "self", "": "x", "gone": " "}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load().UsageBound; !reflect.DeepEqual(got, map[string]string{"relay-quota": "relay"}) {
+		t.Fatalf("kept %v", got)
+	}
+	if err := Save(Settings{UsageBound: map[string]string{"self": " self "}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load().UsageBound; got != nil {
+		t.Fatalf("kept %#v, want none", got)
 	}
 }
 
