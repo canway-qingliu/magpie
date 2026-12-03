@@ -186,11 +186,12 @@ func ipv6Boundary(s string, a, b int) bool {
 	return true
 }
 
-// isPrivateIP reports whether a is a private, loopback, link-local, or CGNAT
-// address (IPv4 or IPv6).
+// isPrivateIP reports whether a is a private, link-local, or CGNAT address
+// (IPv4 or IPv6). Loopback addresses (127.0.0.0/8, ::1) are intentionally
+// excluded so localhost URLs/flags remain intact.
 func isPrivateIP(a netip.Addr) bool {
 	a = a.Unmap()
-	return a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() || cgnatPrefix.Contains(a)
+	return a.IsPrivate() || a.IsLinkLocalUnicast() || cgnatPrefix.Contains(a)
 }
 
 // isPublicIPForPartial reports whether a is a valid unicast public address
@@ -198,7 +199,7 @@ func isPrivateIP(a netip.Addr) bool {
 // skipping well-known public DNS resolvers and non-unicast/reserved ranges).
 func isPublicIPForPartial(a netip.Addr) bool {
 	a = a.Unmap()
-	if !a.IsValid() || a.IsUnspecified() || a.IsMulticast() || a.IsLinkLocalMulticast() || a.IsInterfaceLocalMulticast() {
+	if !a.IsValid() || a.IsLoopback() || a.IsUnspecified() || a.IsMulticast() || a.IsLinkLocalMulticast() || a.IsInterfaceLocalMulticast() {
 		return false
 	}
 	if a == ipv4Broadcast || ipv4ZeroPrefix.Contains(a) || ipv4ClassE.Contains(a) {
@@ -216,7 +217,7 @@ func isPublicIPForPartial(a netip.Addr) bool {
 // ipInScope reports whether a matches scope ("all", "private", or "public").
 func ipInScope(a netip.Addr, scope string) bool {
 	a = a.Unmap()
-	if !a.IsValid() || a.IsUnspecified() || a.IsMulticast() || a.IsLinkLocalMulticast() || a.IsInterfaceLocalMulticast() {
+	if !a.IsValid() || a.IsLoopback() || a.IsUnspecified() || a.IsMulticast() || a.IsLinkLocalMulticast() || a.IsInterfaceLocalMulticast() {
 		return false
 	}
 	if a == ipv4Broadcast || ipv4ZeroPrefix.Contains(a) || ipv4ClassE.Contains(a) {
