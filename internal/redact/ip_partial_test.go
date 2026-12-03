@@ -24,13 +24,16 @@ func TestIPPartialPrivateIPv4AndPortCIDR(t *testing.T) {
 
 	in := "connect 192.168.1.100:8080 and subnet 10.0.0.0/24, repeat 192.168.1.100, loopback 127.0.0.1, linklocal 169.254.10.20"
 	masked, n := Mask(in, o)
-	if n != 5 {
-		t.Fatalf("masked count = %d, want 5; masked=%q", n, masked)
+	if n != 4 {
+		t.Fatalf("masked count = %d, want 4; masked=%q", n, masked)
 	}
-	for _, orig := range []string{"192.168.1.100", "10.0.0.0", "127.0.0.1", "169.254.10.20"} {
+	for _, orig := range []string{"192.168.1.100", "10.0.0.0", "169.254.10.20"} {
 		if strings.Contains(masked, orig) {
 			t.Fatalf("masked output still contains original IP %s: %q", orig, masked)
 		}
+	}
+	if !strings.Contains(masked, "127.0.0.1") {
+		t.Fatalf("loopback 127.0.0.1 should not be masked: %q", masked)
 	}
 	if !strings.Contains(masked, ":8080") {
 		t.Fatalf("port :8080 was lost in %q", masked)
@@ -160,10 +163,14 @@ func TestIPPartialIPv6NormalizationAndCompressed(t *testing.T) {
 		},
 	}
 	// Case variants and expanded form of the same IPv6 must map to the exact same masked IPv6.
+	// Loopback ::1 must stay unmasked.
 	in := "a=2001:db8::1 b=2001:DB8::1 c=2001:0db8:0000:0000:0000:0000:0000:0001 d=2001:db8:85a3:: e=[fe80::42]:8443 f=::1"
 	masked, n := Mask(in, o)
-	if n != 6 {
-		t.Fatalf("got n=%d, want 6; masked=%q", n, masked)
+	if n != 5 {
+		t.Fatalf("got n=%d, want 5; masked=%q", n, masked)
+	}
+	if !strings.Contains(masked, "f=::1") {
+		t.Fatalf("loopback ::1 should not be masked: %q", masked)
 	}
 	fields := strings.Fields(masked)
 	a := strings.TrimPrefix(fields[0], "a=")
@@ -349,5 +356,58 @@ func TestIPPartialCustomRuleAndValidation(t *testing.T) {
 	}
 	if _, err := CheckRules([]Rule{{Kind: "X", Action: "unknown_action", Prefix: "abc"}}); err == nil {
 		t.Fatal("expected error for unknown action")
+	}
+}
+
+func TestIPPartialExemptRanges(t *testing.T) {
+	Forget()
+	t.Cleanup(Forget)
+
+	exempt := []string{
+		// Loopback
+		"127.0.0.1",
+		"127.0.0.2:8080",
+		"127.255.255.254",
+		"::1",
+		"[::1]:8787",
+		// Unspecified / zero network
+		"0.0.0.0",
+		"0.0.0.0:8787",
+		"0.1.2.3",
+		"::",
+		// Broadcast
+		"255.255.255.255",
+		// Multicast
+		"224.0.0.1",
+		"239.255.255.250",
+		"ff02::1",
+		// Class E reserved
+		"240.0.0.1",
+		// Public DNS resolvers
+		"8.8.8.8",
+		"8.8.4.4",
+		"1.1.1.1",
+		"1.0.0.1",
+		"9.9.9.9",
+		"114.114.114.114",
+		"223.5.5.5",
+		"2001:4860:4860::8888",
+		"2606:4700:4700::1111",
+	}
+
+	for _, scope := range []string{IPScopeAll, IPScopePrivate, IPScopePublic} {
+		o := Options{
+			IPPartial: &IPPartialConfig{
+				Enabled: true,
+				Scope:   scope,
+			},
+		}
+		for _, ip := range exempt {
+			in := "host " + ip + " ok"
+			masked, n := Mask(in, o)
+			if n != 0 || masked != in {
+				t.Errorf("scope=%s: exempt IP %q was unexpectedly masked: n=%d masked=%q", scope, ip, n, masked)
+			}
+		}
 	}
 }
